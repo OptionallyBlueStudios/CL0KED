@@ -1,0 +1,4 @@
+[Monday 1st September 2025]
+We are currently experiencing an issue with Retbro and CL0KED where google flags it up as malicious. This is because of another subdomain of qzz.io, a domain that we share with other people. So we have temporarily switched to github.io.
+[Tuesday 2nd September 2025]
+The issue with the domain is resolved.

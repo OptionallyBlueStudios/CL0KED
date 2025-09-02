@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CL0KED Chat</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="container">
+    <!-- Join Screen -->
+    <div class="join-screen" id="joinScreen">
+      <h1 class="roboto-mono" style="color: rgb(13, 131, 2); box-shadow: 10px black;">CL0KED</h1>
+      
+      <div class="join-form">
+        <input type="text" id="nameInput" placeholder="Enter your name" maxlength="20">
+        <input type="text" id="roomCodeInput" placeholder="Enter room code (leave blank for public)" maxlength="6">
+      </div>
+      
+      <div class="room-options">
+        <button class="btn btn-primary" id="joinRoomBtn">Join Room</button>
+      </div>
+
+      <br>
+    <div style="display: flex; justify-content: center; flex-direction: row; gap: 10px;">
+      <a href="https://github.com/OptionallyBlueStudios/CL0KE" target="_blank" class="btn btn-primary" style="flex: 1 1 0; min-width: 80px; text-decoration: none;">Home</a>
+      <a href="https://optionallybluestudios.github.io/CL0KE" target="_blank" class="btn btn-primary" style="flex: 1 1 0; min-width: 80px; text-decoration: none;">GitHub</a>
+    </div>
+      <div id="errorMessage" class="error hidden"></div>
+    <p style="color: #fff; color: #ffffff; width: 100%; text-align: center; margin-top: 40px; position: static;">By joining a room you agree to our <a href="https://" style="color: rgb(0, 132, 255);">Terms and Conditions</a></p>
+    </div>
+
+    <!-- Chat Screen -->
+    <div class="chat-screen" id="chatScreen">
+      <div class="chat-header">
+        <h2 id="roomTitle">Room</h2>
+        <p id="roomInfo">0 members</p>
+      </div>
+      
+      <div class="messages-container" id="messages"></div>
+      
+      <div class="message-input-container">
+        <input type="text" id="messageInput" placeholder="Type a message...">
+        <button id="sendButton">Send</button>
+      </div>
+    </div>
+  </div>
+  <script src="contributors-only.js"></script>
+  <script>
+    // DOM elements
+    const joinScreen = document.getElementById('joinScreen');
+    const chatScreen = document.getElementById('chatScreen');
+    const nameInput = document.getElementById('nameInput');
+    const roomCodeInput = document.getElementById('roomCodeInput');
+    const joinRoomBtn = document.getElementById('joinRoomBtn');
+    const errorMessage = document.getElementById('errorMessage');
+    const messagesDiv = document.getElementById('messages');
+    const messageInput = document.getElementById('messageInput');
+    const sendButton = document.getElementById('sendButton');
+    const roomTitle = document.getElementById('roomTitle');
+    const roomInfo = document.getElementById('roomInfo');
+
+    let ws = null;
+    let currentRoom = null;
+    let userName = null;
+
+    // Cookie helper functions
+    function setCookie(name, value, days = 30) {
+      const expires = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toUTCString();
+      document.cookie = `${name}=${encodeURIComponent(value)}; expires=${expires}; path=/`;
+    }
+
+    function getCookie(name) {
+      const value = `; ${document.cookie}`;
+      const parts = value.split(`; ${name}=`);
+      if (parts.length === 2) {
+        return decodeURIComponent(parts.pop().split(';').shift());
+      }
+      return null;
+    }
+
+    // Load saved name from cookies
+    function loadSavedName() {
+      const savedName = getCookie('chatUserName');
+      if (savedName) {
+        nameInput.value = savedName;
+      }
+    }
+
+    // Initialize WebSocket connection
+    function connectWebSocket() {
+      ws = new WebSocket('wss://978648074backend.cl0ke.optionallyblue.duckdns.org');
+      
+      ws.addEventListener('open', () => {
+        console.log('Connected to server');
+      });
+
+      ws.addEventListener('message', (event) => {
+        const data = JSON.parse(event.data);
+        handleMessage(data);
+      });
+
+      ws.addEventListener('close', () => {
+        console.log('Disconnected from server');
+        showError('Disconnected from server. Please refresh the page.');
+      });
+
+      ws.addEventListener('error', (error) => {
+        console.error('WebSocket error:', error);
+        showError('Connection error. Please refresh the page.');
+      });
+    }
+
+    // Handle incoming messages
+    function handleMessage(data) {
+      switch (data.type) {
+        case 'joined':
+          currentRoom = data.roomId;
+          showChatScreen();
+          updateRoomInfo(data.roomId, data.memberCount);
+          // Save the name to cookies on successful join
+          setCookie('chatUserName', userName);
+          break;
+          
+        case 'room_created':
+          roomCodeInput.value = data.roomCode;
+          showError(`Room created! Code: ${data.roomCode}`, false);
+          break;
+          
+        case 'name_taken':
+          showError('This name is already taken in the room. Please choose a different name.');
+          break;
+          
+        case 'chat_message':
+          displayMessage(data.message, data.name, false);
+          break;
+          
+        case 'user_joined':
+          displaySystemMessage(`${data.name} joined the room`);
+          updateRoomInfo(currentRoom, data.memberCount);
+          break;
+          
+        case 'user_left':
+          displaySystemMessage(`${data.name} left the room`);
+          updateRoomInfo(currentRoom, data.memberCount);
+          break;
+      }
+    }
+
+    // Show error message
+    function showError(message, isError = true) {
+      errorMessage.textContent = message;
+      errorMessage.className = isError ? 'error' : 'error' + ' success';
+      errorMessage.style.color = isError ? '#dc3545' : '#28a745';
+      errorMessage.classList.remove('hidden');
+      
+      if (!isError) {
+        setTimeout(() => {
+          errorMessage.classList.add('hidden');
+        }, 3000);
+      }
+    }
+
+    // Show chat screen
+    function showChatScreen() {
+      joinScreen.classList.add('hidden');
+      chatScreen.style.display = 'flex';
+      messageInput.focus();
+    }
+
+    // Update room info
+    function updateRoomInfo(roomId, memberCount) {
+      const displayName = roomId === 'public' ? 'Public Room' : `Room ${roomId}`;
+      roomTitle.textContent = displayName;
+      roomInfo.textContent = `${memberCount} member${memberCount !== 1 ? 's' : ''}`;
+    }
+
+    // Display chat message
+    function displayMessage(message, senderName, isSender = false) {
+      const messageContainer = document.createElement('div');
+      messageContainer.classList.add('message-container');
+      
+      if (!isSender) {
+        const messageInfo = document.createElement('div');
+        messageInfo.classList.add('message-info');
+        messageInfo.textContent = senderName;
+        messageContainer.appendChild(messageInfo);
+      }
+      
+      const messageElement = document.createElement('div');
+      messageElement.textContent = message;
+      messageElement.classList.add('message-bubble');
+      
+      if (isSender) {
+        messageContainer.classList.add('sender-message-container');
+        messageElement.classList.add('sender-message-bubble');
+      }
+      
+      messageContainer.appendChild(messageElement);
+      messagesDiv.appendChild(messageContainer);
+      messagesDiv.scrollTop = messagesDiv.scrollHeight;
+    }
+
+    // Display system message
+    function displaySystemMessage(message) {
+      const systemMessage = document.createElement('div');
+      systemMessage.classList.add('system-message');
+      systemMessage.textContent = message;
+      messagesDiv.appendChild(systemMessage);
+      messagesDiv.scrollTop = messagesDiv.scrollHeight;
+    }
+
+    // Send message
+    function sendMessage() {
+      const message = messageInput.value.trim();
+      if (message && ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({
+          type: 'chat_message',
+          message: message
+        }));
+        displayMessage(message, userName, true);
+        messageInput.value = '';
+      }
+    }
+
+    // Join room
+    function joinRoom(roomId) {
+      const name = nameInput.value.trim();
+      
+      if (!name) {
+        showError('Please enter your name');
+        return;
+      }
+      
+      if (name.length > 20) {
+        showError('Name must be 20 characters or less');
+        return;
+      }
+      
+      userName = name;
+      errorMessage.classList.add('hidden');
+      
+      ws.send(JSON.stringify({
+        type: 'join',
+        name: name,
+        roomId: roomId
+      }));
+    }
+
+    // Create room and join it automatically
+    function createRoomAndJoin() {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({
+          type: 'create_room'
+        }));
+        
+        // Wait for room creation response then auto-join
+        const originalHandler = ws.onmessage;
+        ws.onmessage = (event) => {
+          const data = JSON.parse(event.data);
+          if (data.type === 'room_created') {
+            // Auto-join the created room
+            joinRoom(data.roomCode);
+            // Restore original message handler
+            ws.onmessage = originalHandler;
+          }
+          // Also handle the message with original handler
+          originalHandler(event);
+        };
+      }
+    }
+
+    // Event listeners
+    joinRoomBtn.addEventListener('click', () => {
+      let roomCode = roomCodeInput.value.trim().toUpperCase();
+      
+      // If room code is blank, default to public
+      if (!roomCode) {
+        roomCode = 'public';
+      }
+      
+      joinRoom(roomCode);
+    });
+
+    sendButton.addEventListener('click', sendMessage);
+
+    messageInput.addEventListener('keypress', (e) => {
+      if (e.key === 'Enter') {
+        sendMessage();
+      }
+    });
+
+    nameInput.addEventListener('keypress', (e) => {
+      if (e.key === 'Enter') {
+        let roomCode = roomCodeInput.value.trim().toUpperCase();
+        if (!roomCode) {
+          roomCode = 'public';
+        }
+        joinRoom(roomCode);
+      }
+    });
+
+    roomCodeInput.addEventListener('keypress', (e) => {
+      if (e.key === 'Enter') {
+        let roomCode = roomCodeInput.value.trim().toUpperCase();
+        if (!roomCode) {
+          roomCode = 'public';
+        }
+        joinRoom(roomCode);
+      }
+    });
+
+    roomCodeInput.addEventListener('input', (e) => {
+      e.target.value = e.target.value.toUpperCase();
+    });
+
+    // Add special key combination to create new room (Ctrl+N or Cmd+N)
+    document.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'n' && joinScreen.style.display !== 'none') {
+        e.preventDefault();
+        createRoomAndJoin();
+      }
+    });
+
+    // Initialize connection and load saved name
+    connectWebSocket();
+    loadSavedName();
+  </script>
+</body>
+</html>
